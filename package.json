@@ -1,0 +1,27 @@
+{
+  "name": "qimeng-assistant",
+  "productName": "绮梦助手",
+  "version": "0.2.0",
+  "private": true,
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "package": "node tools/package.cjs",
+    "smoke": "node tools/smoke.cjs",
+    "verify": "node tools/verify.cjs --replay",
+    "release": "node tools/release.cjs"
+  },
+  "dependencies": {
+    "diff": "8.0.3",
+    "lucide": "0.468.0"
+  },
+  "description": "面向 Hearthroom 角色卡作者的 Windows 桌面工具和命令行，支持自动测卡、剧情评测和图床管理。",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  },
+  "license": "MIT"
+}

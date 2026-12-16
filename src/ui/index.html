@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https:; object-src 'none'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>绮梦助手</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="views.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <div class="brand"><img src="../../assets/icon.png" alt="">绮梦助手</div>
+    <nav id="nav" aria-label="主导航"></nav>
+    <div class="skyline" aria-hidden="true"></div>
+    <div id="account"></div>
+  </aside>
+  <main>
+    <header><div id="current"></div><div class="spacer"></div><div id="tools" class="bar"></div></header>
+    <section id="page" aria-label="工作区" tabindex="-1"><div id="canvas"><p class="muted">正在读取角色卡目录…</p></div></section>
+    <footer><span id="activity"></span><span id="status" role="status">正在启动</span><div class="spacer"></div><span id="version"></span></footer>
+  </main>
+  <dialog id="modal" aria-labelledby="mt">
+    <div class="dialog-head"><h3 id="mt"></h3><div class="spacer"></div><button id="close" type="button" class="icon" title="关闭" aria-label="关闭">×</button></div>
+    <div id="mc"></div>
+    <div class="dialog-foot bar"><div id="modalInfo" class="text muted"></div><button type="button" id="no">取消</button><button type="button" class="primary" id="ok">确认</button></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="../../node_modules/lucide/dist/umd/lucide.min.js"></script>
+  <script src="../shared.js"></script>
+  <script src="ui.js"></script>
+  <script src="bench.js"></script>
+  <script src="reports.js"></script>
+  <script src="media.js"></script>
+  <script src="workspace.js"></script>
+  <script src="actions.js"></script>
+</body></html>

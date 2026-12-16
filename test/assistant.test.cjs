@@ -1,0 +1,33 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const path=require('node:path'),fs=require('node:fs');
+delete process.env.QM_DATA_DIR;
+process.env.LOCALAPPDATA=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'qm-test-'));
+const localTestData=process.env.LOCALAPPDATA;
+test.after(()=>fs.rmSync(localTestData,{recursive:true,force:true}));
+const c=require('../src/core.cjs'),s=require('../src/sync.cjs'),t=require('../src/testing.cjs'),r=require('../src/review.cjs');
+function fixture(){const dir=c.mkdir(path.join(c.home,c.uid()));c.write(path.join(dir,'card.json'),{name:'样本',language:'zh-Hans'});c.atomic(path.join(dir,'definition.md'),'第一行\r\n第二行');c.atomic(path.join(dir,'welcome.md'),'开场');c.write(path.join(dir,'.hearthroom/state.json'),{target:'owned',roleId:'123'});c.write(path.join(dir,'rules.json'),{rules:[{name:'甲',id:1,find:'a'},{name:'乙',id:2,find:'b'}]});return c.card(dir)}
+test('对话事件流 + 最终多行 JSON',()=>assert.equal(c.parseOutput('\uFEFF{"event":"answer"}\n{\n"result":{"answer":"雨"}\n}').result.answer,'雨'));
+test('官方倒序历史，过滤开场，命中证据',()=>{const a=r.analyze({history:{chats:[{id:3,chatRole:'ai',chatMessage:'他停了一秒。你点了点头。[记忆]'},{id:2,chatRole:'user',chatMessage:'再见'},{id:1,chatRole:'ai',chatMessage:'你好',isFirst:true}]}});assert.equal(a.rows[0].user,'再见');assert.equal(a.metrics.style,1);assert.equal(a.metrics.uncanny,1);assert.equal(a.metrics.protocol,1)});
+test('玩家和隐藏状态原文不算八股',()=>{const a=r.analyze('玩家：他停了一秒\n角色：花开了。[状态]指节发白[/状态]');assert.equal(a.hits.length,0)});
+test('复盘归档、逐轮证据、复核材料',()=>{const card=fixture();const out=t.importLog(card,'玩家：我不去。\n角色：他走出门外看到了那个孩子。\n玩家：然后呢\n角色：他走出门外看到了那个孩子。');assert.equal(out.metrics.stall,1);assert.ok(fs.existsSync(path.join(out.dir,'AI复核.txt')));assert.equal(t.reports(card).length,1)});
+test('图床上传必须确认，批量复制只含合法直链',async()=>{const f=path.resolve('assets/icon.png');await assert.rejects(c.upload([f]),/确认/);let clip='',count=0;const out=await c.upload([f,f],{folder:'样本',yes:true},async args=>{assert.match(args.at(-1),/^样本\/icon-\w{10}\.png$/);return {uploads:[{url:count++?'http://wrong.invalid/':'https://example.org/ok.png'}]}},x=>clip=x);assert.equal(out.ok,false);assert.equal(clip,'https://example.org/ok.png');assert.equal(out.copied,true)});
+test('拒绝路径穿越和板块注入',()=>{assert.throws(()=>c.folder('../evil'));assert.throws(()=>c.validId('--force'));assert.throws(()=>c.under(c.home,'../outside'))});
+test('三方差异及换行',()=>{const x=fixture(),y=fixture();const b=s.diff(s.extract(x.dir),s.extract(y.dir)).hashes;c.atomic(path.join(y.dir,'definition.md'),'一\n二');const a=s.diff(s.extract(x.dir),s.extract(y.dir),b);assert.equal(a.rows[0].status,'线上改动');s.merge(x.dir,s.extract(x.dir),s.extract(y.dir),['definition.md']);assert.equal(c.read(path.join(x.dir,'definition.md')),'一\r\n二')});
+test('选择单条规则不覆盖其他项与 ID',()=>{const x=fixture(),y=fixture();c.write(path.join(y.dir,'rules.json'),{rules:[{name:'甲',id:8,find:'A'},{name:'乙',id:9,find:'B'}]});s.merge(x.dir,s.extract(x.dir),s.extract(y.dir),['rules.json:row:甲']);assert.deepEqual(c.json(path.join(x.dir,'rules.json')).rules,[{name:'甲',id:1,find:'A'},{name:'乙',id:2,find:'b'}])});
+test('远端变动拒绝陈旧同步；部分推送后回读及备份',async()=>{const x=fixture(),y=fixture();c.atomic(path.join(x.dir,'welcome.md'),'本地版');const call=async args=>{if(args[1]==='pull')fs.cpSync(y.dir,args[3],{recursive:true});else if(!args.includes('--dry-run'))fs.cpSync(args[2],y.dir,{recursive:true});return {}};
+  const old=await s.sync(x,{},call);const opts={action:'push',yes:true,stamp:old.stamp,keys:['welcome.md']};c.atomic(path.join(y.dir,'definition.md'),'远端新');await assert.rejects(s.sync(x,opts,call),/版本/);opts.stamp=(await s.sync(x,{},call)).stamp;const out=await s.sync(x,opts,call);assert.equal(out.remaining,1);assert.equal(c.read(path.join(y.dir,'definition.md')),'远端新');assert.deepEqual(out.unverified,[]);assert.equal(c.read(path.join(out.backup,'welcome.md')),'开场')});
+const opts={models:['A','B'],budget:20,reserve:10,floor:5,script:['一','二'],yes:true,spend:true,trial:true};
+function mock(known=true){const calls=[];return {calls,call:async args=>{calls.push(args);if(args[0]==='wallet')return {available:100};if(args[0]==='models')return [{families:[{variants:[{value:'A',costScore:10},{value:'B',billingType:'dynamic',estMaxScore:9}]}]}];if(args[0]==='play')return {result:{answer:'他停了一秒。',operationStatus:{chargeCredits:10,settled:known}}};if(args[1]==='push'&&args.includes('--validate')){assert.ok(!fs.existsSync(path.join(args[2],'.hearthroom')));c.write(path.join(args[2],'.hearthroom/state.json'),{target:'trial',roleId:'999'})}return {}}}}
+test('没有授权时零调用',async()=>{const m=mock();await assert.rejects(t.play(fixture(),{...opts,spend:false},m.call));assert.equal(m.calls.length,0)});
+test('独立副本、预算停机、模型参数逐轮传入',async()=>{const m=mock();const a=await t.play(fixture(),opts,m.call);assert.equal(a.cost,20);assert.match(a.stop,/预算/);const sent=m.calls.filter(x=>x[0]==='play');assert.equal(sent.length,2);assert.ok(sent[0].includes('--new-session'));assert.ok(!sent[1].includes('--new-session'));assert.ok(sent.every(x=>x.includes('--model')&&x.includes('--allow-spend')))});
+test('账单未确认时不再扣费',async()=>{const m=mock(false);const a=await t.play(fixture(),opts,m.call);assert.equal(a.uncertain,true);assert.equal(m.calls.filter(x=>x[0]==='play').length,1)});
+test('低余额停止，不创建试验卡',async()=>{const m=mock();await assert.rejects(t.play(fixture(),{...opts,floor:95},m.call),/余额/);assert.ok(!m.calls.some(a=>a.includes('push')))});
+test('AI 逐步测试隔离、交互输入、停止归档',async()=>{
+  const {interactive,previewStep}=require('../src/interactive.cjs'),a={...opts,model:'A','max-turns':1},m=mock();const s=await interactive('start',fixture(),a,m.call);assert.equal(s.trialId,'999');
+  const x=await previewStep('离开',async()=>({dir:'d',results:[{width:390,actions:[{hit:true,inputs:['向前走']}],frames:[]}]}));assert.equal(x.input,'向前走');
+  await assert.rejects(interactive('send',null,{...a,spend:false},m.call));
+  const z=await interactive('send',null,{...a,'from-input':true},m.call);assert.equal(z.last.user,'向前走');assert.equal(z.spent,10);assert.equal(z.metrics.turns,1);
+  await assert.rejects(interactive('send',null,{...a,text:'再来'},m.call),/上限/);const end=await interactive('stop',null,{},m.call);assert.equal(end.active,false);assert.ok(fs.existsSync(path.join(end.dir,'剧情总结.md')))
+});
+test('疑似记忆冲突保留角色说谎解释',()=>{const v=r.analyze(c.read('test/sample-chat.txt'));assert.ok(v.hits.some(h=>h.label.includes('说谎')));assert.ok(v.hits.some(h=>h.label.includes('反转')))});
+test('模型间重开会话并合并问题',async()=>{const m=mock();const result=await t.play(fixture(),{...opts,budget:40},m.call);assert.equal(result.summary.length,2);assert.equal(m.calls.filter(x=>x.includes('--new-session')).length,2);assert.match(result.md,/跨模型共现，建议复核：八股/)});
